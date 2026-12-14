@@ -103,6 +103,11 @@ def parse_run(path):
        markdown 链接内嵌于标题行「**标题**：[标题](URL)」；推荐理由
        标签为「为什么值得关注」。标题取链接文本、URL 取链接目标，
        由主标签分支之后、JSON 回退之前的专用分支命中。
+      t) 平台标签行变体（12-14 实测）：🏆 **36Kr 热榜 TOP1** —— 平台嵌在
+       整行加粗的标签行内（「平台 热榜 TOPN」，行首可带 ≤4 字符 emoji
+       前缀），无「平台：」标签行。平台取标签行第 1 组；该行整行加粗，
+       两处加粗标题兜底若放行前缀会把它误当标题（同 p) 教训），故
+       同步排除行尾「热榜 TOPN」形态（锚定 **$，真标题极少以此结尾）。
     """
     txt = path.read_text(encoding="utf-8", errors="replace")
     if "## Response" not in txt:
@@ -131,8 +136,14 @@ def parse_run(path):
     # 如「📰 **标题**」；并排除纯日期行与「每日最有价值」头部行。
     title = re.search(r"(?:\*\*)?标题(?:\*\*)?[：:](?:\*\*)?\s*(.+)", resp) or re.search(
         r"^[^\n*]{0,4}\*\*(?![^*\n]*(?:每日最有价值|热榜精选))"
+        r"(?![^*\n]*热榜\s*TOP\s*\d+\s*\*\*\s*$)"
         r"(?!\d{4}-\d{2}-\d{2}\s*(?:[（(][^）)\n]*[）)])?\s*\*\*\s*$)(.+?)\*\*\s*$",
         resp, re.M,
+    )
+    # t)（12-14 实测）：平台嵌在整行加粗的标签行「🏆 **平台 热榜 TOPN**」内，
+    # 无「平台：」标签行。作 plat 为空时的兜底（两种主分支共用）。
+    tlabel = re.search(
+        r"^[^\n*]{0,4}\*\*(.+?)\s*热榜\s*TOP\s*\d+\s*\*\*\s*$", resp, re.M
     )
     if url and title:
         plat = re.search(r"(?:\*\*)?(?<!数据)(?:平台|来源)(?:\*\*)?[：:](?:\*\*)?\s*(.+)", resp)
@@ -140,7 +151,7 @@ def parse_run(path):
             r"(?:\*\*)?(?:推荐理由|价值解读)(?:\*\*)?[：:](?:\*\*)?\s*(.+?)(?:\n\n|\n---|\Z)", resp, re.S
         )
         source = re.search(r"[（(]?(?:\*\*)?数据来源(?:\*\*)?[：:](?:\*\*)?\s*(.+?)\s*[）)]?\s*$", resp, re.M)
-        plat_s = re.sub(r"\s*热榜$", "", plat.group(1).strip()) if plat else "未知"
+        plat_s = re.sub(r"\s*热榜$", "", plat.group(1).strip()) if plat else (tlabel.group(1).strip() if tlabel else "未知")
         # h)/i) 变体是脚本模式产出的转述；仅在响应明示脚本成功时才用固定
         # 事实性说明兜底，避免把代理模式的空理由误标成脚本产出。
         scriptlike = bool(re.search(r"脚本执行成功|Script executed successfully|daily_pick_selector", resp))
@@ -167,7 +178,7 @@ def parse_run(path):
         )
         source = re.search(r"[（(]?(?:\*\*)?数据来源(?:\*\*)?[：:](?:\*\*)?\s*(.+?)\s*[）)]?\s*$", resp, re.M)
         scriptlike = bool(re.search(r"脚本执行成功|Script executed successfully|daily_pick_selector", resp))
-        plat_s = re.sub(r"\s*热榜$", "", plat.group(1).strip()) if plat else "未知"
+        plat_s = re.sub(r"\s*热榜$", "", plat.group(1).strip()) if plat else (tlabel.group(1).strip() if tlabel else "未知")
         return {
             **base,
             "title": mlink.group(1).strip(),
@@ -237,6 +248,7 @@ def parse_run(path):
     # 开 ** 之后，与行首前缀无关，两级共用同一套。
     _bt_core = (
         r"\*\*(?!\[)(?![^\n]*(?:热榜精选|最有价值))"
+        r"(?![^\n]*热榜\s*TOP\s*\d+\s*\*\*\s*$)"
         r"(?!\d{4}-\d{2}-\d{2}\s*(?:[（(][^）)\n]*[）)])?\s*\*\*\s*$)(.+?)\*\*\s*$"
     )
     btitle = re.search(
@@ -286,6 +298,8 @@ def parse_run(path):
             plat = re.sub(r"\s*热榜$", "", otitle.group(1).strip()) or plat
         elif ptitle:
             plat = re.sub(r"^[\W_]+", "", ptitle.group(1)).strip() or plat
+        elif tlabel:
+            plat = tlabel.group(1).strip() or plat
         reason = None
         if atitle:
             plat = re.sub(r"\s*热榜$", "", atitle.group(2).strip()) or plat
