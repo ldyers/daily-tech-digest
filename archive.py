@@ -108,6 +108,15 @@ def parse_run(path):
        前缀），无「平台：」标签行。平台取标签行第 1 组；该行整行加粗，
        两处加粗标题兜底若放行前缀会把它误当标题（同 p) 教训），故
        同步排除行尾「热榜 TOPN」形态（锚定 **$，真标题极少以此结尾）。
+      u) 平台标签行变体（12-16 实测）：**36Kr** · 热榜第1位 —— 加粗仅
+       包住平台名，「热榜第N位」在加粗号外（区别于 t) 的整行加粗
+       **平台 热榜 TOPN**、p) 的 · 在加粗号内）。该行不以 ** 结尾，
+       btitle 兜底不会误吞；平台取第 1 组。
+      v) 平台·标题同行变体（09-23 实测）：**36Kr** · 罗福莉终于杀死了
+       "天才少女" —— 加粗平台名后以 · 直接接标题（同一行），🔗 URL
+       独立成行。与 u) 同形但 · 后是标题而非「热榜第N位」排名；排名
+       形态须先由 u) 排除（vtitle 命中但第 2 组为热榜第N位时视为标签
+       行，不作为标题），否则今日的排名行会被 v) 误吞成标题。
     """
     txt = path.read_text(encoding="utf-8", errors="replace")
     if "## Response" not in txt:
@@ -269,10 +278,23 @@ def parse_run(path):
     ptitle = re.search(
         r"^\*\*([^*\n]+?)\s*[·•]\s*热榜第\s*\d+\s*\*\*\s*\n+「([^」]+)」", resp, re.M
     )
+    # u)（12-16 实测）：**36Kr** · 热榜第1位 —— 加粗仅包住平台名，
+    # 「热榜第N位」在加粗号外。区别于 p)（· 与热榜第N均在加粗号内）与
+    # t)（整行加粗）。行尾非 **，btitle 兜底不会误吞此行。
+    ulabel = re.search(
+        r"^\*\*(.+?)\*\*\s*[·•]\s*热榜第\s*\d+\s*位?\s*$", resp, re.M
+    )
+    # v)（09-23 实测）：**平台** · 标题 同行。· 后是真实标题；若 · 后是
+    # 「热榜第N位」排名则是 u) 的标签行，不算标题（v_ok=False），
+    # 由 ulabel 提供平台。
+    vtitle = re.search(r"^\*\*(.+?)\*\*\s*[·•]\s*(.+?)\s*$", resp, re.M)
+    v_ok = bool(vtitle) and not re.fullmatch(
+        r"热榜第\s*\d+\s*位?", vtitle.group(2).strip()
+    )
     # m) 标题行（10-06 实测）：### 🥇 36Kr：标题 —— markdown 标题 + 可选
     # emoji 前缀 + 「平台：」前缀，真实标题在冒号之后；平台名取第 1 组。
     htitle = re.search(r"^#{1,6}\s+(?:\S{1,4}[ \t]*)?([^：:\n#]*?)[：:]\s*(.+?)\s*$", resp, re.M)
-    if murl and (mtitle or atitle or btitle or ctitle or ftitle or otitle or htitle):
+    if murl and (mtitle or atitle or btitle or ctitle or ftitle or otitle or htitle or v_ok):
         u = murl.group(1)
         md = re.match(r"\[.*?\]\((\S+?)\)", u)
         if md:
@@ -298,6 +320,10 @@ def parse_run(path):
             plat = re.sub(r"\s*热榜$", "", otitle.group(1).strip()) or plat
         elif ptitle:
             plat = re.sub(r"^[\W_]+", "", ptitle.group(1)).strip() or plat
+        elif ulabel:
+            plat = ulabel.group(1).strip() or plat
+        elif v_ok:
+            plat = vtitle.group(1).strip() or plat
         elif tlabel:
             plat = tlabel.group(1).strip() or plat
         reason = None
@@ -320,6 +346,8 @@ def parse_run(path):
             title = htitle.group(2)
         elif ptitle:
             title = ptitle.group(2)
+        elif v_ok:
+            title = vtitle.group(2)
         else:
             title = (mtitle or btitle).group(1)
         # source 按标题格式判定模式：[平台] 方括号=代理回退，其余=脚本产出
