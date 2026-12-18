@@ -22,6 +22,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from urllib.parse import urlparse
 
 REPO = pathlib.Path("/opt/daily-tech-digest")
 DOCS = REPO / "docs"
@@ -29,6 +30,14 @@ INDEX = DOCS / "index.json"
 CRON_OUT = pathlib.Path.home() / ".hermes/cron/output/5d587752a3af"
 GH_REPO = "ldyers/daily-tech-digest"
 HOT_HUB = "https://github.com/cxyfreedom/website-hot-hub"
+
+# 域名 → 平台 白名单（与 SCRIPT_SOURCE 的 8 平台一致）。仅用于平台行缺失
+# 时兜底，避免「未知」进入归档元数据；不在表内的域名一律保持 未知，绝不猜。
+_DOMAIN_PLAT = {
+    "36kr.com": "36Kr", "juejin.cn": "掘金", "github.com": "GitHub",
+    "sspai.com": "少数派", "bilibili.com": "B站", "weread.qq.com": "微信读书",
+    "kuaishou.com": "快手", "douyin.com": "抖音",
+}
 
 
 def run(cmd, cwd=REPO, check=True, timeout=180):
@@ -266,6 +275,11 @@ def parse_run(path):
         r"^[^\n*]{0,4}" + _bt_core, resp, re.M
     )
     ctitle = re.search(r"^\*\*【(.+?)】\*\*\s*(.+?)\s*$", resp, re.M)
+    # w)（12-18 实测）：**【平台】标题** —— 平台与标题同在一个加粗段，
+    # 闭加粗号在行尾。区别于 e)（**【平台】** 标题，ctitle 命中，闭号紧随
+    # 】）。该形态此前由 btitle 整行加粗兜底误吞（实测标题残留【36Kr】
+    # 前缀、平台=未知），标题段禁 * 防吞加粗符号。
+    wtitle = re.search(r"^\*\*【([^】\n]+?)】([^\n*]+?)\*\*\s*$", resp, re.M)
     ftitle = re.search(r"^【(.+?)】\s*$", resp, re.M)
     # o)（10-31）：【平台】标题 同行，全角括号无加粗。
     # 「[ \t]」而非「\s」：禁止跨行 —— 否则会把 f)（【平台】独占一行、
@@ -294,7 +308,7 @@ def parse_run(path):
     # m) 标题行（10-06 实测）：### 🥇 36Kr：标题 —— markdown 标题 + 可选
     # emoji 前缀 + 「平台：」前缀，真实标题在冒号之后；平台名取第 1 组。
     htitle = re.search(r"^#{1,6}\s+(?:\S{1,4}[ \t]*)?([^：:\n#]*?)[：:]\s*(.+?)\s*$", resp, re.M)
-    if murl and (mtitle or atitle or btitle or ctitle or ftitle or otitle or htitle or v_ok):
+    if murl and (mtitle or atitle or btitle or ctitle or wtitle or ftitle or otitle or htitle or v_ok):
         u = murl.group(1)
         md = re.match(r"\[.*?\]\((\S+?)\)", u)
         if md:
@@ -314,6 +328,8 @@ def parse_run(path):
             plat = re.sub(r"\s*热榜$", "", htitle.group(1).strip()) or plat
         elif ctitle:
             plat = re.sub(r"\s*热榜$", "", ctitle.group(1).strip()) or plat
+        elif wtitle:
+            plat = re.sub(r"\s*热榜$", "", wtitle.group(1).strip()) or plat
         elif ftitle:
             plat = re.sub(r"\s*热榜$", "", ftitle.group(1).strip()) or plat
         elif otitle:
@@ -329,6 +345,9 @@ def parse_run(path):
         reason = None
         if atitle:
             plat = re.sub(r"\s*热榜$", "", atitle.group(2).strip()) or plat
+        if plat == "未知":
+            _host = re.sub(r"^www\.", "", (urlparse(u).netloc or "").lower())
+            plat = _DOMAIN_PLAT.get(_host, plat)
         rm = re.search(
             r"(?:\*\*)?(?:推荐理由|入选理由|价值解读|一句话点评|今日看点速览)(?:\*\*)?[：:](?:\*\*)?\s*(.+?)(?:\n\n|\n---|\Z)",
             resp, re.S,
@@ -340,6 +359,8 @@ def parse_run(path):
             title = atitle.group(3)
         elif ctitle:
             title = ctitle.group(2)
+        elif wtitle:
+            title = wtitle.group(2)
         elif otitle:
             title = otitle.group(2)
         elif htitle:
